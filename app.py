@@ -121,13 +121,20 @@ messaging_lock = RLock()
 admin_lock = RLock()
 admin_attempts = deque()
 ADMIN_PASSWORD_PATH = DATA_DIR / "admin_password.hash"
+STATIC_ASSET_VERSIONS = {}
 
 
 @app.context_processor
 def versioned_static_assets():
     def asset_url(filename):
         asset = BASE_DIR / "static" / filename
-        version = hashlib.sha256(asset.read_bytes()).hexdigest()[:16]
+        metadata = asset.stat()
+        cached = STATIC_ASSET_VERSIONS.get(filename)
+        if cached is None or cached[:2] != (metadata.st_mtime_ns, metadata.st_size):
+            version = hashlib.sha256(asset.read_bytes()).hexdigest()[:16]
+            STATIC_ASSET_VERSIONS[filename] = (metadata.st_mtime_ns, metadata.st_size, version)
+        else:
+            version = cached[2]
         return url_for("static", filename=filename, v=version)
     return {"asset_url": asset_url}
 

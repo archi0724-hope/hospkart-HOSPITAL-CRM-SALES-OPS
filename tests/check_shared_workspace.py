@@ -45,10 +45,15 @@ def check():
                     assert a.evaluate('clients[0].id') == 'LEGACY-001'
                     assert a.evaluate("typeof emailFollowupButton === 'function'")
                     assert a.evaluate('sharedWorkspaceInitialized')
+                    workspace_writes = []
+                    a.on('request', lambda request: workspace_writes.append(request) if request.method == 'POST' and '/api/workspace' in request.url else None)
                     a.evaluate("openCallForm('clients::LEGACY-001')")
                     a.locator('#formNotes').fill('Browser call follow-up test')
                     a.locator('#callSaveButton').click()
-                    a.wait_for_function("calls.some(row=>row.notes==='Browser call follow-up test') && sharedWorkspaceSaving===0")
+                    a.wait_for_function("calls.some(row=>row.notes==='Browser call follow-up test') && sectionRecords.potential.some(row=>row.sourceRecordId==='LEGACY-001') && sharedWorkspaceSaving===0")
+                    assert len(workspace_writes) == 1, 'Call save and potential-lead routing should share one database write.'
+                    assert 'Changes saved for all users' in a.locator('#sharedDatabaseStatus').inner_text()
+                    assert 'Browser call follow-up test' in a.locator('#clientRows').inner_text()
                     a.wait_for_function("!document.getElementById('callDrawer').classList.contains('open')")
                     a.evaluate("openCallForm('clients::LEGACY-001')")
                     a.locator('#callDrawer .panel-actions button').filter(has_text='Email follow-up').click()
@@ -84,10 +89,11 @@ def check():
 
                     # Independent imported sections also travel through the real upload route.
                     for scope, control in [('rghs', 'rghsImportFile'), ('doctors', 'doctorImportFile'), ('potential', 'potentialImportFile')]:
+                        expected_count = a.evaluate(f'sectionRecords.{scope}.length') + 2
                         a.set_input_files('#' + control, str(fixture))
                         a.locator('#importConfirmAccept').click()
-                        a.wait_for_function(f'sectionRecords.{scope}.length===2 && sharedWorkspaceSaving===0')
-                        b.wait_for_function(f'sectionRecords.{scope}.length===2', timeout=15000)
+                        a.wait_for_function(f'sectionRecords.{scope}.length==={expected_count} && sharedWorkspaceSaving===0')
+                        b.wait_for_function(f'sectionRecords.{scope}.length==={expected_count}', timeout=15000)
 
                     invoices = Path(temp) / 'invoices.xlsx'; make_workbook(invoices)
                     a.set_input_files('#excelImportFile', str(invoices))
