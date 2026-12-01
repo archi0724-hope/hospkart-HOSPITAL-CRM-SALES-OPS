@@ -127,7 +127,8 @@ ADMIN_PASSWORD_PATH = DATA_DIR / "admin_password.hash"
 def versioned_static_assets():
     def asset_url(filename):
         asset = BASE_DIR / "static" / filename
-        return url_for("static", filename=filename, v=asset.stat().st_mtime_ns)
+        version = hashlib.sha256(asset.read_bytes()).hexdigest()[:16]
+        return url_for("static", filename=filename, v=version)
     return {"asset_url": asset_url}
 
 

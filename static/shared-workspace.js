@@ -15,7 +15,13 @@ async function workspaceRequest(data, conditional = false, cachedVersion = null)
     headers: data === undefined ? {} : {'Content-Type': 'application/json', 'X-CRM-Request': '1'},
     body: data === undefined ? undefined : JSON.stringify(data), signal: AbortSignal.timeout(30000)
   });
-  const result = await response.json().catch(() => ({error: 'The database server returned an unreadable response.'}));
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    const contentType = response.headers.get('content-type') || 'unknown content type';
+    throw new Error(`The CRM server returned a non-JSON response (HTTP ${response.status}, ${contentType}). Check the server or proxy logs; your browser data is preserved.`);
+  }
   if (!response.ok || !result.ok) {
     const error = new Error(result.error || 'The shared database could not be reached.');
     error.status = response.status; error.workspace = result.workspace; throw error;

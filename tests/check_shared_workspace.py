@@ -36,19 +36,30 @@ def check():
                 try:
                     owner = browser.new_context(accept_downloads=True)
                     # A real older browser has one locally saved hospital before migration.
-                    legacy = {'id': 'LEGACY-001', 'name': 'Preserved Local Hospital', 'city': 'Jaipur', 'status': 'New Lead', 'quote': 0, 'order': 0, 'next': '', 'remark': ''}
+                    legacy = {'id': 'LEGACY-001', 'name': 'Preserved Local Hospital', 'city': 'Jaipur', 'email': 'buyer@example.com', 'status': 'New Lead', 'quote': 0, 'order': 0, 'next': '', 'remark': ''}
                     owner.add_init_script('if(!sessionStorage.getItem("seeded")){localStorage.setItem("hk_v2_clients",'+json.dumps(json.dumps([legacy]))+');sessionStorage.setItem("seeded","1");}')
                     a = owner.new_page(); errors = []
                     a.on('pageerror', lambda error: errors.append(str(error)))
                     login_browser_admin(owner, address)
                     a.goto(address); ready(a)
                     assert a.evaluate('clients[0].id') == 'LEGACY-001'
+                    assert a.evaluate("typeof emailFollowupButton === 'function'")
                     assert a.evaluate('sharedWorkspaceInitialized')
+                    a.evaluate("openCallForm('clients::LEGACY-001')")
+                    a.locator('#formNotes').fill('Browser call follow-up test')
+                    a.locator('#callSaveButton').click()
+                    a.wait_for_function("calls.some(row=>row.notes==='Browser call follow-up test') && sharedWorkspaceSaving===0")
+                    a.wait_for_function("!document.getElementById('callDrawer').classList.contains('open')")
+                    a.evaluate("openCallForm('clients::LEGACY-001')")
+                    a.locator('#callDrawer .panel-actions button').filter(has_text='Email follow-up').click()
+                    a.wait_for_function("currentView==='email' && document.getElementById('emailClient').value==='LEGACY-001'")
+                    a.evaluate("navigate('dashboard')")
                     other = browser.new_context(accept_downloads=True); b = other.new_page()
                     b.on('pageerror', lambda error: errors.append(str(error)))
                     login_browser_admin(other, address)
                     b.goto(address); ready(b)
                     assert b.evaluate('clients[0].id') == 'LEGACY-001'
+                    b.wait_for_function("calls.some(row=>row.notes==='Browser call follow-up test')", timeout=15000)
 
                     fixture = Path(temp) / 'clients.xlsx'
                     book = Workbook(); sheet = book.active; sheet.title = 'Clients'

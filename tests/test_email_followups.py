@@ -1,4 +1,5 @@
 import os
+import hashlib
 import smtplib
 import tempfile
 import unittest
@@ -134,6 +135,9 @@ class EmailFollowupTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'{{name}}', response.data)
         self.assertIn(b'{{contact}}', response.data)
+        asset = Path(app.BASE_DIR) / 'static' / 'email-followups.js'
+        version = hashlib.sha256(asset.read_bytes()).hexdigest()[:16]
+        self.assertIn(f'/static/email-followups.js?v={version}'.encode(), response.data)
         response = self.client.get('/static/email-followups.js')
         self.assertEqual(response.status_code, 200)
         response.close()

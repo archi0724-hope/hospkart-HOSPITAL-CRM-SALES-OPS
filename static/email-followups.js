@@ -21,14 +21,19 @@ function emailFollowupDraft(client, purpose = 'auto') {
 }
 
 function openEmailForClient(id, purpose = 'auto') {
-  const client = clients.find(item => item.id === id);
+  const reference = recordReferenceParts(id);
+  if (reference.scope && reference.scope !== 'clients') {
+    toast('Email follow-ups are available for records in Hospitals & Clients.');
+    return;
+  }
+  const client = clients.find(item => item.id === reference.id);
   if (!client) { toast('Select a customer before preparing an email follow-up.'); return; }
   if (emailSubmitting) { toast('Please wait for the current email request to finish.'); return; }
   document.querySelectorAll('.drawer.open').forEach(drawer => drawer.classList.remove('open'));
   toggleChat(false);
   navigate('email');
   document.getElementById('emailScope').value = 'one';
-  document.getElementById('emailClient').value = id;
+  document.getElementById('emailClient').value = reference.id;
   prefillEmailClient();
   const draft = emailFollowupDraft(client, purpose);
   document.getElementById('emailSubject').value = draft.subject.slice(0, 200);
