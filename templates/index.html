@@ -388,11 +388,23 @@ function closeNavigation(){setNavigationOpen(false);document.getElementById('nav
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&document.getElementById('mainNavigation').classList.contains('open'))closeNavigation()});
 function navigate(view,el){currentView=view;document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('page-'+view)?.classList.add('active');document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));(el||navButtonFor(view))?.classList.add('active');document.getElementById('pageTitle').textContent=pageInfo[view][0];document.getElementById('pageSubtitle').textContent=pageInfo[view][1];renderAll(false);closeNavigation();window.scrollTo({top:0,behavior:'smooth'})}
 function openDataBackups(){navigate('data');document.getElementById('resetAcknowledge').focus()}
-function populateFilters(){
- const statusOpts='<option value="">All Status</option>'+statuses.map(s=>'<option>'+escapeHtml(s)+'</option>').join('');document.getElementById('statusFilter').innerHTML=statusOpts;
- const all=workspaceRecords(),values=(key)=>[...new Set(all.map(x=>x[key]).filter(Boolean))].sort();document.getElementById('cityFilter').innerHTML='<option value="">All Cities</option>'+values('city').map(v=>'<option>'+escapeHtml(v)+'</option>').join('');document.getElementById('executiveFilter').innerHTML='<option value="">All Executives</option>'+values('executive').map(v=>'<option>'+escapeHtml(v)+'</option>').join('');document.getElementById('clientTypeFilter').innerHTML='<option value="">All Client Types</option>'+values('type').map(v=>'<option>'+escapeHtml(v)+'</option>').join('');
- document.getElementById('formStatus').innerHTML=statuses.map(s=>'<option>'+escapeHtml(s)+'</option>').join('');document.getElementById('newStatus').innerHTML=statuses.map(s=>'<option>'+escapeHtml(s)+'</option>').join('');
- const clientOptions='<option value="">Select a client</option>'+all.map(x=>'<option value="'+escapeHtml(recordReference(x.workspaceScope,x.id))+'">'+escapeHtml(x.name)+' — '+escapeHtml(x.workspaceLabel)+' · '+escapeHtml(x.city)+'</option>').join('');document.getElementById('formClient').innerHTML=clientOptions;['waClient','scheduleClient'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=clientOptions});
+function populateFilters(changedFields=null){
+ const refreshAll=changedFields===null,refresh=(field)=>refreshAll||changedFields[field];
+ if(refreshAll){
+  const statusOpts='<option value="">All Status</option>'+statuses.map(s=>'<option>'+escapeHtml(s)+'</option>').join('');
+  document.getElementById('statusFilter').innerHTML=statusOpts;
+  document.getElementById('formStatus').innerHTML=statuses.map(s=>'<option>'+escapeHtml(s)+'</option>').join('');
+  document.getElementById('newStatus').innerHTML=statuses.map(s=>'<option>'+escapeHtml(s)+'</option>').join('');
+ }
+ const all=workspaceRecords(),values=(key)=>[...new Set(all.map(x=>x[key]).filter(Boolean))].sort();
+ if(refresh('city'))document.getElementById('cityFilter').innerHTML='<option value="">All Cities</option>'+values('city').map(v=>'<option>'+escapeHtml(v)+'</option>').join('');
+ if(refresh('executive'))document.getElementById('executiveFilter').innerHTML='<option value="">All Executives</option>'+values('executive').map(v=>'<option>'+escapeHtml(v)+'</option>').join('');
+ if(refresh('type'))document.getElementById('clientTypeFilter').innerHTML='<option value="">All Client Types</option>'+values('type').map(v=>'<option>'+escapeHtml(v)+'</option>').join('');
+ if(refresh('clientOptions')||refresh('name')||refresh('city')){
+  const clientOptions='<option value="">Select a client</option>'+all.map(x=>'<option value="'+escapeHtml(recordReference(x.workspaceScope,x.id))+'">'+escapeHtml(x.name)+' — '+escapeHtml(x.workspaceLabel)+' · '+escapeHtml(x.city)+'</option>').join('');
+  document.getElementById('formClient').innerHTML=clientOptions;
+  ['waClient','scheduleClient'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=clientOptions});
+ }
 }
 function applyFilters(){renderDashboard()}
 function clearFilters(){document.getElementById('search').value='';['statusFilter','cityFilter','executiveFilter','clientTypeFilter'].forEach(id=>document.getElementById(id).value='');quickMode='all';setActiveTab('tabAll');renderDashboard()}
@@ -511,13 +523,23 @@ async function saveClient(e){
  if((record.workColor==='blue'||(!record.workColor&&(blueWorkStages.includes(record.status)||record.order>0)))&&!record.remark){
   toast('Add a remark describing the order or query.');document.getElementById('newRemark').focus();return;
  }
+ const changedFilters={
+  name:!existing||existing.name!==record.name,
+  city:!existing||existing.city!==record.city,
+  executive:!existing||existing.executive!==record.executive,
+  type:!existing||existing.type!==record.type,
+  clientOptions:!existing
+ };
+ const potentialLeadCount=sectionRecords.potential.length;
  const saveButton=document.getElementById('clientSaveButton'),saveLabel=saveButton.textContent;
  saveButton.disabled=true;saveButton.textContent='Saving…';
  try{
   recordWorkStage(record);
   if(existing)Object.assign(existing,record);else records.push(record);
   await persistScope(formRecordScope);
-  populateFilters();filtered=[...clients];renderAll();closeDrawer('clientDrawer');
+  if(sectionRecords.potential.length!==potentialLeadCount)changedFilters.clientOptions=true;
+  if(Object.values(changedFilters).some(Boolean))populateFilters(changedFilters);
+  filtered=[...clients];renderAll();closeDrawer('clientDrawer');
   toast(existing?'Record updated in its section.':'Record added to its section.');
  }catch(error){
   restoreSharedDashboardModels();
