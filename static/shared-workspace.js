@@ -15,7 +15,13 @@ async function workspaceRequest(data, conditional = false, cachedVersion = null)
     headers: data === undefined ? {} : {'Content-Type': 'application/json', 'X-CRM-Request': '1'},
     body: data === undefined ? undefined : JSON.stringify(data), signal: AbortSignal.timeout(30000)
   });
-  const result = await response.json().catch(() => ({error: 'The database server returned an unreadable response.'}));
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    const contentType = response.headers.get('content-type') || 'unknown content type';
+    throw new Error(`The CRM server returned a non-JSON response (HTTP ${response.status}, ${contentType}). Check the server or proxy logs; your browser data is preserved.`);
+  }
   if (!response.ok || !result.ok) {
     const error = new Error(result.error || 'The shared database could not be reached.');
     error.status = response.status; error.workspace = result.workspace; throw error;
@@ -23,9 +29,13 @@ async function workspaceRequest(data, conditional = false, cachedVersion = null)
   return result;
 }
 
-function workspaceStatus(message) {
+function workspaceStatus(message, state = 'connected') {
   const status = document.getElementById('sharedDatabaseStatus');
-  if (status) status.textContent = message;
+  if (status) {
+    status.textContent = message;
+    status.dataset.state = state;
+    status.classList.remove('hidden');
+  }
 }
 
 function parsedBrowserValues() {
@@ -163,10 +173,10 @@ async function initializeDashboardStorage() {
   } catch (error) {
     dashboardReady = false;
     if (error.status === 403) {
-      workspaceStatus('Shared database responded, but this page was not permitted to save.');
+      workspaceStatus('Shared database responded, but this page was not permitted to save.', 'error');
       browserStorageNotice('Your browser data is preserved. Saving from ' + window.location.origin + ' was rejected by the server address check. Open the CRM using its server link; HTTPS proxies must preserve the public Host or be configured as trusted. ' + error.message);
     } else {
-      workspaceStatus('Shared database unavailable · Changes cannot be saved until it reconnects.');
+      workspaceStatus('Shared database unavailable · Changes cannot be saved until it reconnects.', 'error');
       browserStorageNotice('The shared database could not be reached. Your browser copy is kept for recovery and export. Reload after the connection is restored. ' + error.message);
     }
   }
@@ -192,6 +202,7 @@ function restoreSharedDashboardModels() {
 function commitDashboardRecords(values) {
   const pending = JSON.parse(JSON.stringify(values)), epoch = sharedWorkspaceExternalEpoch;
   sharedWorkspaceSaving++;
+  workspaceStatus('Saving changes for all users…', 'saving');
   const operation = dashboardWriteQueue.then(async () => {
     try {
       if (!crmAdminSession.can_edit) throw new Error('Data changes are unavailable until the server reconnects.');
@@ -199,6 +210,10 @@ function commitDashboardRecords(values) {
       if (epoch !== sharedWorkspaceExternalEpoch) throw new Error('Shared records changed while this operation was waiting. Review the refreshed records and retry.');
       const result = await workspaceRequest({revision: sharedWorkspaceRevision, values: pending, response: 'changes'});
       await acceptWorkspaceState(result.workspace);
+      workspaceStatus(sharedWorkspaceSaving > 1
+        ? 'Saving remaining changes for all users…'
+        : 'Changes saved for all users · ' + new Intl.DateTimeFormat('en-IN', {hour: '2-digit', minute: '2-digit', second: '2-digit'}).format(new Date()),
+      sharedWorkspaceSaving > 1 ? 'saving' : 'saved');
       dashboardChanges?.postMessage('saved');
     } catch (error) {
       let recovery = {};
@@ -208,7 +223,7 @@ function commitDashboardRecords(values) {
         await acceptWorkspaceState(error.workspace, true);
         restoreSharedDashboardModels();
       }
-      workspaceStatus('Save failed · Last saved shared data is kept · Download your preserved unsaved copy.');
+      workspaceStatus('Save failed · Last saved shared data is kept · Download your preserved unsaved copy.', 'error');
       throw error;
     }
   }).finally(() => {sharedWorkspaceSaving--;});
@@ -233,9 +248,10 @@ async function refreshSharedWorkspace(force = false) {
       await acceptWorkspaceState(result.workspace, true);
       restoreSharedDashboardModels();
     } else if (result.unchanged || startedRevision === sharedWorkspaceRevision) {
-      workspaceStatus('Shared database connected · All users on this CRM share saved records · Revision ' + sharedWorkspaceRevision);
+      const status = document.getElementById('sharedDatabaseStatus');
+      if (status?.dataset.state !== 'saved') workspaceStatus('Shared database connected · All users on this CRM share saved records · Revision ' + sharedWorkspaceRevision);
     }
-  } catch (_) {workspaceStatus('Shared database temporarily unavailable · Last saved data is kept.');}
+  } catch (_) {workspaceStatus('Shared database temporarily unavailable · Last saved data is kept.', 'error');}
   finally {sharedWorkspacePolling = false;}
 }
 

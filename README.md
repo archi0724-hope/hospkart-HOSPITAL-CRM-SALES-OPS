@@ -323,7 +323,7 @@ WHATSAPP_AUTOMATION_ENABLED=true
 
 Then open **WhatsApp Automation** inside the CRM, select a hospital, enter its real WhatsApp number, approved template name, schedule date/time, and confirm that the client has agreed to receive WhatsApp business messages.
 
-The scheduler checks pending jobs once per minute.
+The scheduler checks due jobs once per minute, processes up to ten per pass, and claims each job before contacting Meta. Future jobs are excluded from each batch, and database connections are released during the network call. If the process stops while a message is in `sending`, verify delivery in Meta before manually reconciling it; the CRM does not retry an uncertain send automatically. Dashboard reset is refused while a WhatsApp send is in progress.
 
 ## 8. AI inbound auto-reply
 

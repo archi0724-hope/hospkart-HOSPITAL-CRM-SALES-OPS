@@ -1,8 +1,9 @@
 import os
+import hashlib
 import smtplib
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -111,6 +112,46 @@ class EmailFollowupTests(unittest.TestCase):
         row = self.history()[0]
         self.assertEqual(self.client.delete('/api/email/followups/' + str(row['id'])).json['updated'], 0)
 
+    def test_whatsapp_worker_only_claims_due_jobs_in_bounded_batches(self):
+        now = datetime.now(timezone.utc)
+        with app.db_conn() as conn:
+            for index in range(12):
+                conn.execute(
+                    "INSERT INTO scheduled_messages(phone, scheduled_at, template_name, parameters_json, created_at) "
+                    "VALUES (?, ?, 'followup', '[]', ?)",
+                    (f'9198765432{index:02d}', (now - timedelta(minutes=1)).isoformat(), app.now_iso()),
+                )
+            conn.execute(
+                "INSERT INTO scheduled_messages(phone, scheduled_at, template_name, parameters_json, created_at) "
+                "VALUES ('919876543210', ?, 'future', '[]', ?)",
+                ((now + timedelta(days=1)).isoformat(), app.now_iso()),
+            )
+            conn.execute(
+                "INSERT INTO scheduled_messages(phone, scheduled_at, template_name, parameters_json, created_at) "
+                "VALUES ('919876543211', ?, 'future-naive', '[]', ?)",
+                ((datetime.now(app.IST) + timedelta(days=1)).replace(tzinfo=None).isoformat(), app.now_iso()),
+            )
+
+        def verify_claimed_before_send(*args):
+            with app.db_conn() as conn:
+                statuses = {
+                    row['status']
+                    for row in conn.execute("SELECT status FROM scheduled_messages WHERE template_name='followup'")
+                }
+            self.assertIn('sending', statuses)
+
+        with patch.dict(os.environ, {'WHATSAPP_AUTOMATION_ENABLED': 'true'}), \
+                patch.object(app, 'whatsapp_configured', return_value=True), \
+                patch.object(app, 'send_template', side_effect=verify_claimed_before_send) as send:
+            app.process_due_messages()
+
+        self.assertEqual(send.call_count, 10)
+        with app.db_conn() as conn:
+            counts = {row['status']: row['total'] for row in conn.execute(
+                "SELECT status, COUNT(*) AS total FROM scheduled_messages GROUP BY status"
+            )}
+        self.assertEqual(counts, {'pending': 4, 'sent': 10})
+
     def test_smtp_uses_tls_login_and_separate_recipient(self):
         with patch.object(app.smtplib, 'SMTP') as smtp:
             connection = smtp.return_value.__enter__.return_value
@@ -134,6 +175,9 @@ class EmailFollowupTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'{{name}}', response.data)
         self.assertIn(b'{{contact}}', response.data)
+        asset = Path(app.BASE_DIR) / 'static' / 'email-followups.js'
+        version = hashlib.sha256(asset.read_bytes()).hexdigest()[:16]
+        self.assertIn(f'/static/email-followups.js?v={version}'.encode(), response.data)
         response = self.client.get('/static/email-followups.js')
         self.assertEqual(response.status_code, 200)
         response.close()

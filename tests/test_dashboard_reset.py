@@ -47,6 +47,29 @@ class DashboardResetTests(unittest.TestCase):
             send.assert_not_called()
         self.assertEqual(self.client.post('/api/dashboard/reset', json=self.confirmation).json['cleared'], {'email_followups': 0, 'scheduled_messages': 0, 'message_log': 0})
 
+    def test_reset_does_not_delete_a_whatsapp_message_during_live_send(self):
+        entered, release = Event(), Event()
+
+        def hold_send(*args):
+            entered.set()
+            release.wait(timeout=5)
+
+        with patch.dict('os.environ', {'WHATSAPP_AUTOMATION_ENABLED': 'true'}), \
+                patch.object(app, 'whatsapp_configured', return_value=True), \
+                patch.object(app, 'send_template', side_effect=hold_send):
+            worker = Thread(target=app.process_due_messages)
+            worker.start()
+            self.assertTrue(entered.wait(timeout=2))
+            initial = self.counts()
+            try:
+                response = self.client.post('/api/dashboard/reset', json=self.confirmation)
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(self.counts(), initial)
+            finally:
+                release.set()
+                worker.join(timeout=2)
+            self.assertFalse(worker.is_alive())
+
     def test_busy_followup_activity_preserves_history_until_finished(self):
         entered, release = Event(), Event()
         def hold_lock():

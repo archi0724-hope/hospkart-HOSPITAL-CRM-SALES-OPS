@@ -83,8 +83,8 @@ function copyToPotentialLead(record, scope, sourceKeys) {
   return true;
 }
 
-async function routeGreenPotentialLeads(scope) {
-  if (!crmAdminSession.can_edit) return;
+async function routeGreenPotentialLeads(scope, persist = true) {
+  if (!crmAdminSession.can_edit) return false;
   const sources = scope ? [[scope, findWorkRecordForScope(scope)]] : [
     ['clients', clients], ['leads', sectionRecords.leads], ['rghs', sectionRecords.rghs]
   ];
@@ -95,7 +95,8 @@ async function routeGreenPotentialLeads(scope) {
       changed = copyToPotentialLead(record, sourceScope, sourceKeys) || changed;
     }
   }
-  if (changed) await persistSegments();
+  if (changed && persist) await persistSegments();
+  return changed;
 }
 
 function findWorkRecordForScope(scope) {
@@ -112,11 +113,7 @@ function workStatusControl(record, scope = 'clients') {
 }
 
 async function saveWorkRecords(scope) {
-  await routeGreenPotentialLeads(scope);
-  if (scope === 'clients') await persist();
-  else if (scope === 'leads') await persistLeads();
-  else if (scope === 'rghs') await persistRghs();
-  else await persistSegments();
+  await persistScope(scope);
 }
 
 async function changeWorkColor(select) {
@@ -210,7 +207,7 @@ async function syncEmailWorkStatus(items) {
       }
     });
   });
-  if (changed) { await routeGreenPotentialLeads('clients'); await persist(); if (currentView !== 'email') renderAll(); }
+  if (changed) { await persistScope('clients'); if (currentView !== 'email') renderAll(); }
 }
 
 async function refreshWorkEmailStatus() {

@@ -121,13 +121,21 @@ messaging_lock = RLock()
 admin_lock = RLock()
 admin_attempts = deque()
 ADMIN_PASSWORD_PATH = DATA_DIR / "admin_password.hash"
+STATIC_ASSET_VERSIONS = {}
 
 
 @app.context_processor
 def versioned_static_assets():
     def asset_url(filename):
         asset = BASE_DIR / "static" / filename
-        return url_for("static", filename=filename, v=asset.stat().st_mtime_ns)
+        metadata = asset.stat()
+        cached = STATIC_ASSET_VERSIONS.get(filename)
+        if cached is None or cached[:2] != (metadata.st_mtime_ns, metadata.st_size):
+            version = hashlib.sha256(asset.read_bytes()).hexdigest()[:16]
+            STATIC_ASSET_VERSIONS[filename] = (metadata.st_mtime_ns, metadata.st_size, version)
+        else:
+            version = cached[2]
+        return url_for("static", filename=filename, v=version)
     return {"asset_url": asset_url}
 
 
@@ -263,6 +271,8 @@ def init_db():
                 sent_at TEXT,
                 message_id TEXT
             );
+            CREATE INDEX IF NOT EXISTS idx_scheduled_messages_status_scheduled_at
+                ON scheduled_messages(status, scheduled_at, id);
             """
         )
         admin_access.init_schema(conn)
@@ -729,23 +739,37 @@ def extract_inbound_messages(payload: dict):
     return items
 
 
-@with_messaging_lock
 @admin_access.system_task
 def process_due_messages():
     if not env_bool("WHATSAPP_AUTOMATION_ENABLED", False) or not whatsapp_configured():
         return
     now = datetime.now(IST)
+    due_at = now.isoformat()
     with db_conn() as conn:
+        due_filter = (
+            """(CASE WHEN scheduled_at ~ '(Z|[+-][0-9]{2}:[0-9]{2})$'
+                THEN scheduled_at::timestamptz
+                ELSE (scheduled_at || '+05:30')::timestamptz END) <= ?::timestamptz"""
+            if getattr(conn, 'backend', 'sqlite') == 'postgresql'
+            else """julianday(CASE WHEN scheduled_at GLOB '*Z'
+                OR scheduled_at GLOB '*+??:??' OR scheduled_at GLOB '*-??:??'
+                THEN scheduled_at ELSE scheduled_at || '+05:30' END) <= julianday(?)"""
+        )
         rows = conn.execute(
-            "SELECT * FROM scheduled_messages WHERE status='pending' ORDER BY scheduled_at ASC"
+            f"SELECT * FROM scheduled_messages WHERE status='pending' AND {due_filter} "
+            "ORDER BY scheduled_at ASC, id ASC LIMIT 10",
+            (due_at,),
         ).fetchall()
-        for row in rows:
+    for row in rows:
+        with messaging_lock:
+            with db_conn() as conn:
+                claimed = conn.execute(
+                    "UPDATE scheduled_messages SET status='sending' WHERE id=? AND status='pending'",
+                    (row["id"],),
+                ).rowcount
+            if not claimed:
+                continue
             try:
-                scheduled = datetime.fromisoformat(row["scheduled_at"])
-                if scheduled.tzinfo is None:
-                    scheduled = scheduled.replace(tzinfo=IST)
-                if scheduled > now:
-                    continue
                 params = json.loads(row["parameters_json"] or "[]")
                 send_template(
                     row["phone"],
@@ -754,15 +778,18 @@ def process_due_messages():
                     params,
                     row["client_name"] or "",
                 )
-                conn.execute(
-                    "UPDATE scheduled_messages SET status='sent', sent_at=?, last_error=NULL WHERE id=?",
-                    (now_iso(), row["id"]),
-                )
             except Exception as exc:
-                conn.execute(
-                    "UPDATE scheduled_messages SET status='failed', last_error=? WHERE id=?",
-                    (str(exc)[:500], row["id"]),
-                )
+                with db_conn() as conn:
+                    conn.execute(
+                        "UPDATE scheduled_messages SET status='failed', last_error=? WHERE id=? AND status='sending'",
+                        (str(exc)[:500], row["id"]),
+                    )
+            else:
+                with db_conn() as conn:
+                    conn.execute(
+                        "UPDATE scheduled_messages SET status='sent', sent_at=?, last_error=NULL WHERE id=? AND status='sending'",
+                        (now_iso(), row["id"]),
+                    )
 
 
 @app.get("/")
