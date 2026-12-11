@@ -75,8 +75,8 @@ def check():
                     a.set_input_files('#excelImportFile', str(fixture))
                     a.locator('#importConfirmAccept').click()
                     a.wait_for_function("clients.some(row=>row.id==='UPLOAD-001') && sharedWorkspaceSaving===0")
-                    # No reload or API mock: the second user's 5-second refresh must see it.
-                    b.wait_for_function("clients.some(row=>row.id==='UPLOAD-001')", timeout=15000)
+                    # No reload or API mock: the second user's refresh must see it promptly.
+                    b.wait_for_function("clients.some(row=>row.id==='UPLOAD-001')", timeout=6000)
                     assert b.evaluate("clients.find(row=>row.id==='UPLOAD-001').mobile") == '0012345678'
                     assert a.locator('#kpiClients').inner_text() == b.locator('#kpiClients').inner_text()
 

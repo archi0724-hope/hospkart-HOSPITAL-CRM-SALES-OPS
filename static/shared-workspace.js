@@ -7,6 +7,7 @@ let sharedWorkspaceSaving = 0;
 let sharedWorkspacePolling = false;
 let sharedWorkspaceTimer = null;
 let browserWorkspaceRecovery = null;
+const sharedWorkspacePollMs = 2000;
 
 async function workspaceRequest(data, conditional = false, cachedVersion = null) {
   const query = cachedVersion ? '?'+new URLSearchParams({revision:cachedVersion.revision,updated_at:cachedVersion.updated_at}) : conditional ? '?revision='+sharedWorkspaceRevision : '';
@@ -257,6 +258,9 @@ async function refreshSharedWorkspace(force = false) {
 
 function startSharedWorkspaceRefresh() {
   clearInterval(sharedWorkspaceTimer);
-  sharedWorkspaceTimer = setInterval(() => refreshSharedWorkspace(), 5000);
+  sharedWorkspaceTimer = setInterval(() => refreshSharedWorkspace(), sharedWorkspacePollMs);
   window.addEventListener('focus', () => refreshSharedWorkspace());
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshSharedWorkspace();
+  });
 }
