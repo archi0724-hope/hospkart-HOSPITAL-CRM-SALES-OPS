@@ -43,7 +43,10 @@ def check():
                     assert not page.evaluate('crmAdminSession.admin')
                     assert page.locator('#adminAccessDialog').count() == 0
                     assert page.locator('#adminAccessButton').count() == 0
-                    assert page.get_by_role('button', name='+ Add Calling Note', exact=True).is_disabled()
+                    add_call = page.get_by_role('button', name='+ Add Calling Note', exact=True)
+                    assert add_call.get_attribute('aria-disabled') == 'true'
+                    add_call.click(force=True)
+                    page.wait_for_url('**/admin')
                     denied = viewer.request.post(address + 'api/workspace', data={'revision': 0, 'values': {'hk_v2_clients': []}}, headers={'X-CRM-Request': '1'})
                     assert denied.status == 403
                     page.goto(address + 'admin')

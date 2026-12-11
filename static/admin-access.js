@@ -27,12 +27,12 @@ function renderAdminAccess() {
   document.querySelectorAll('button[onclick],input[type=file],.work-color-select,#sheetConnectPanel input,#sheetConnectPanel select').forEach(control => {
     if (!adminWriteHandlers.test(control.getAttribute('onclick') || '') && control.type !== 'file' && !control.matches('.work-color-select,#sheetConnectPanel input,#sheetConnectPanel select')) return;
     if (!crmAdminSession.can_edit) {
-      if (!control.disabled) control.dataset.adminDisabled = '1';
-      control.disabled = true;
+      control.dataset.adminDisabled = '1';
+      control.setAttribute('aria-disabled', 'true');
       control.title = crmAdminSession.login_required ? 'Admin sign-in required to change data' : 'Waiting for the dashboard connection';
     } else if (control.dataset.adminDisabled) {
-      control.disabled = false;
       delete control.dataset.adminDisabled;
+      control.removeAttribute('aria-disabled');
       control.removeAttribute('title');
     }
   });
